@@ -139,7 +139,9 @@ async fn run_app(
                         // Refresh all
                         app.is_loading = true;
                         app.error_msg = None;
-                        for repo in &app.repositories {
+                        for repo in &mut app.repositories {
+                            repo.status = None;
+                            repo.remote_urls = None;
                             let repo_path = repo.path.clone();
                             let tx_c = tx.clone();
                             tokio::spawn(async move {
@@ -186,9 +188,14 @@ async fn run_app(
                     if let Some(r) = app.repositories.iter_mut().find(|x| x.path == repo_path) {
                         r.status = Some(status);
                     }
-                    // Let's not reset is_loading immediately if there are multiple.
-                    // For simplicity, we just set it false on any update (it will quickly flash, but it's fine)
-                    app.is_loading = false;
+                    // Set is_loading to false only if all repos have status and remotes
+                    if app
+                        .repositories
+                        .iter()
+                        .all(|r| r.status.is_some() && r.remote_urls.is_some())
+                    {
+                        app.is_loading = false;
+                    }
                 }
                 AppEvent::RemotesUpdate {
                     repo_path,
@@ -196,6 +203,14 @@ async fn run_app(
                 } => {
                     if let Some(r) = app.repositories.iter_mut().find(|x| x.path == repo_path) {
                         r.remote_urls = Some(remote_urls);
+                    }
+                    // Set is_loading to false only if all repos have status and remotes
+                    if app
+                        .repositories
+                        .iter()
+                        .all(|r| r.status.is_some() && r.remote_urls.is_some())
+                    {
+                        app.is_loading = false;
                     }
                 }
                 AppEvent::CommandComplete { repo_path, result } => {
