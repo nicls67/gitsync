@@ -101,6 +101,30 @@ async fn ls_remote(repo_path: &str, remote: &str) -> Result<HashMap<String, Stri
     Ok(refs)
 }
 
+async fn show_local_refs(repo_path: &str) -> Result<HashMap<String, String>> {
+    let output = Command::new("git")
+        .current_dir(repo_path)
+        .arg("show-ref")
+        .output()
+        .await?;
+
+    if !output.status.success() {
+        return Ok(HashMap::new());
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut refs = HashMap::new();
+    for line in stdout.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() == 2 {
+            let hash = parts[0].to_string();
+            let refname = parts[1].to_string();
+            refs.insert(refname, hash);
+        }
+    }
+    Ok(refs)
+}
+
 async fn check_ahead_behind(repo_path: &str, hash_a: &str, hash_b: &str) -> Result<(usize, usize)> {
     let output = Command::new("git")
         .current_dir(repo_path)
@@ -126,28 +150,32 @@ async fn check_ahead_behind(repo_path: &str, hash_a: &str, hash_b: &str) -> Resu
 }
 
 pub async fn check_sync_status(repo_path: &str) -> SyncStatus {
-    let remotes = match get_remotes(repo_path).await {
+    let path = std::path::Path::new(repo_path);
+    if !path.exists() {
+        return SyncStatus::Error("Repository not found".to_string());
+    }
+
+    let mut remotes = match get_remotes(repo_path).await {
         Ok(r) => r,
         Err(e) => return SyncStatus::Error(e.to_string()),
     };
+    remotes.push("local".to_string());
 
-    if remotes.is_empty() {
+    if remotes.len() <= 1 {
         return SyncStatus::Error("No remotes configured".to_string());
-    }
-
-    if remotes.len() == 1 {
-        // Technically synced if only one remote, but maybe they want at least two
-        return SyncStatus::Synced;
     }
 
     let mut remote_refs = HashMap::new();
     for r in &remotes {
-        match ls_remote(repo_path, r).await {
-            Ok(refs) => {
-                remote_refs.insert(r.clone(), refs);
+        let refs = if r == "local" {
+            show_local_refs(repo_path).await.unwrap_or_default()
+        } else {
+            match ls_remote(repo_path, r).await {
+                Ok(refs) => refs,
+                Err(e) => return SyncStatus::Error(e.to_string()),
             }
-            Err(e) => return SyncStatus::Error(e.to_string()),
-        }
+        };
+        remote_refs.insert(r.clone(), refs);
     }
 
     let mut all_refs = HashSet::new();
@@ -211,18 +239,77 @@ pub async fn check_sync_status(repo_path: &str) -> SyncStatus {
     }
 }
 
+async fn update_local_ref(repo_path: &str, refname: &str, hash: &str) {
+    if refname.starts_with("refs/heads/") {
+        let branch = refname.strip_prefix("refs/heads/").unwrap();
+        // check if this is the active branch
+        let head_output = Command::new("git")
+            .current_dir(repo_path)
+            .args(["symbolic-ref", "-q", "HEAD"])
+            .output()
+            .await;
+
+        let mut is_active = false;
+        if let Ok(out) = head_output
+            && String::from_utf8_lossy(&out.stdout).trim() == refname
+        {
+            is_active = true;
+        }
+
+        if is_active {
+            let _ = Command::new("git")
+                .current_dir(repo_path)
+                .args(["reset", "--hard", hash])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .await;
+        } else {
+            let _ = Command::new("git")
+                .current_dir(repo_path)
+                .args(["branch", "-f", branch, hash])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .await;
+        }
+    } else if refname.starts_with("refs/tags/") {
+        let tag = refname.strip_prefix("refs/tags/").unwrap();
+        let _ = Command::new("git")
+            .current_dir(repo_path)
+            .args(["tag", "-f", tag, hash])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .await;
+    }
+}
+
 pub async fn full_sync(repo_path: &str) -> Result<()> {
+    let path = std::path::Path::new(repo_path);
+    if !path.exists() {
+        return Err(anyhow!("Repository not found"));
+    }
+
     // 1. Fetch all to get latest objects locally
     fetch_all(repo_path).await?;
 
-    let remotes = get_remotes(repo_path).await?;
-    if remotes.len() < 2 {
+    let mut remotes = get_remotes(repo_path).await?;
+    remotes.push("local".to_string());
+
+    if remotes.len() <= 1 {
         return Ok(());
     }
 
     let mut remote_refs = HashMap::new();
     for r in &remotes {
-        if let Ok(refs) = ls_remote(repo_path, r).await {
+        let refs = if r == "local" {
+            show_local_refs(repo_path).await.unwrap_or_default()
+        } else {
+            ls_remote(repo_path, r).await.unwrap_or_default()
+        };
+
+        if !refs.is_empty() {
             remote_refs.insert(r.clone(), refs);
         }
     }
@@ -264,31 +351,23 @@ pub async fn full_sync(repo_path: &str) -> Result<()> {
         }
 
         if let Some(h) = target_hash {
-            // Update local branch/tag forcefully so we can push it
-            if refname.starts_with("refs/heads/") {
-                let branch = refname.strip_prefix("refs/heads/").unwrap();
-                let _ = Command::new("git")
-                    .current_dir(repo_path)
-                    .args(["branch", "-f", branch, &h])
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status()
-                    .await;
-            } else if refname.starts_with("refs/tags/") {
-                let tag = refname.strip_prefix("refs/tags/").unwrap();
-                let _ = Command::new("git")
-                    .current_dir(repo_path)
-                    .args(["tag", "-f", tag, &h])
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status()
-                    .await;
+            let local_is_current = remote_refs
+                .get("local")
+                .and_then(|m| m.get(&refname))
+                .is_some_and(|local_hash| local_hash == &h);
+
+            if !local_is_current {
+                update_local_ref(repo_path, &refname, &h).await;
             }
         }
     }
 
     // Now push --all and --tags to all remotes
     for r in &remotes {
+        if r == "local" {
+            continue;
+        }
+
         let _ = Command::new("git")
             .current_dir(repo_path)
             .args(["push", r, "--all"])

@@ -40,16 +40,17 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         .map(|r| {
             let status_text = match &r.status {
                 Some(SyncStatus::Synced) => {
-                    Span::styled(" ✔️ Synced", Style::default().fg(Color::Green))
+                    Span::styled(" [OK] Synced", Style::default().fg(Color::Green))
                 }
                 Some(SyncStatus::NotSynced { details }) => Span::styled(
-                    format!(" ⚠️ Not Synced: {}", details),
+                    format!(" [!] Not Synced: {}", details),
                     Style::default().fg(Color::Yellow),
                 ),
-                Some(SyncStatus::Error(e)) => {
-                    Span::styled(format!(" ❌ Error: {}", e), Style::default().fg(Color::Red))
-                }
-                None => Span::styled(" ⌛ Checking...", Style::default().fg(Color::DarkGray)),
+                Some(SyncStatus::Error(e)) => Span::styled(
+                    format!(" [X] Error: {}", e),
+                    Style::default().fg(Color::Red),
+                ),
+                None => Span::styled(" [~] Checking...", Style::default().fg(Color::DarkGray)),
             };
 
             let name_span = Span::raw(format!("{:<20}", r.name));
@@ -74,14 +75,22 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     f.render_stateful_widget(repos_list, main_chunks[0], &mut app.list_state);
 
     let details_str = if let Some(repo) = app.get_selected_repo() {
-        if let Some(urls) = &repo.remote_urls {
-            let mut s = format!("Remotes ({}):\n\n", urls.len());
-            for (name, url) in urls {
-                s.push_str(&format!("{}: {}\n", name, url));
+        match &repo.status {
+            Some(SyncStatus::Error(e)) => format!(
+                "Remotes unavailable (repository error).\n\nPath:\n{}\n\nError Details:\n{}",
+                repo.path, e
+            ),
+            _ => {
+                if let Some(urls) = &repo.remote_urls {
+                    let mut s = format!("Remotes ({}):\n\n", urls.len());
+                    for (name, url) in urls {
+                        s.push_str(&format!("{}: {}\n", name, url));
+                    }
+                    s
+                } else {
+                    "Loading remotes...".to_string()
+                }
             }
-            s
-        } else {
-            "Loading remotes...".to_string()
         }
     } else {
         "No repository selected.".to_string()
