@@ -43,7 +43,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                     Span::styled(" [OK] Synced", Style::default().fg(Color::Green))
                 }
                 Some(SyncStatus::NotSynced { details }) => Span::styled(
-                    format!(" [!] Not Synced: {}", details),
+                    format!(" [!] Not Synced ({} issues)", details.len()),
                     Style::default().fg(Color::Yellow),
                 ),
                 Some(SyncStatus::Error(e)) => Span::styled(
@@ -80,6 +80,22 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 "Remotes unavailable (repository error).\n\nPath:\n{}\n\nError Details:\n{}",
                 repo.path, e
             ),
+            Some(SyncStatus::NotSynced { details }) => {
+                let mut s = format!("Sync Issues ({}):\n\n", details.len());
+                for d in details {
+                    s.push_str(&format!("- {}\n", d));
+                }
+
+                s.push('\n');
+
+                if let Some(urls) = &repo.remote_urls {
+                    s.push_str(&format!("Remotes ({}):\n\n", urls.len()));
+                    for (name, url) in urls {
+                        s.push_str(&format!("{}: {}\n", name, url));
+                    }
+                }
+                s
+            }
             _ => {
                 if let Some(urls) = &repo.remote_urls {
                     let mut s = format!("Remotes ({}):\n\n", urls.len());

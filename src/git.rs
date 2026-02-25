@@ -6,7 +6,7 @@ use tokio::process::Command;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SyncStatus {
     Synced,
-    NotSynced { details: String },
+    NotSynced { details: Vec<String> },
     Error(String),
 }
 
@@ -213,18 +213,33 @@ pub async fn check_sync_status(repo_path: &str) -> SyncStatus {
         }
 
         if differs && hashes.len() >= 2 {
-            // try to figure out who is ahead
-            let (r1, h1) = &hashes[0];
-            let (r2, h2) = &hashes[1];
-            if let Ok((behind, ahead)) = check_ahead_behind(repo_path, h1, h2).await {
-                if behind > 0 && ahead == 0 {
-                    details.push(format!("{r2} ahead of {r1} on {refname}"));
-                } else if ahead > 0 && behind == 0 {
-                    details.push(format!("{r1} ahead of {r2} on {refname}"));
-                } else {
-                    details.push(format!("diverged {refname} for {r1} and {r2}"));
+            // Find a reference remote to compare others against. Prefer 'local' if present.
+            let mut ref_idx = 0;
+            if let Some(idx) = hashes.iter().position(|(r, _)| r == "local") {
+                ref_idx = idx;
+            }
+            let (r1, h1) = &hashes[ref_idx];
+
+            let mut any_compared = false;
+            for (i, (r2, h2)) in hashes.iter().enumerate() {
+                if i == ref_idx || h1 == h2 {
+                    continue;
                 }
-            } else {
+                any_compared = true;
+                if let Ok((behind, ahead)) = check_ahead_behind(repo_path, h1, h2).await {
+                    if behind > 0 && ahead == 0 {
+                        details.push(format!("{r1} ahead of {r2} on {refname}"));
+                    } else if ahead > 0 && behind == 0 {
+                        details.push(format!("{r2} ahead of {r1} on {refname}"));
+                    } else {
+                        details.push(format!("diverged {refname} for {r1} and {r2}"));
+                    }
+                } else {
+                    details.push(format!("{refname} differs between {r1} and {r2}"));
+                }
+            }
+
+            if !any_compared {
                 details.push(format!("{refname} differs"));
             }
         }
@@ -233,9 +248,7 @@ pub async fn check_sync_status(repo_path: &str) -> SyncStatus {
     if details.is_empty() {
         SyncStatus::Synced
     } else {
-        SyncStatus::NotSynced {
-            details: details[0].clone(),
-        } // Simply show first issue
+        SyncStatus::NotSynced { details }
     }
 }
 
