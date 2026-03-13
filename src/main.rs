@@ -135,7 +135,7 @@ async fn run_app(
                     KeyCode::Up | KeyCode::Char('k') => {
                         app.previous();
                     }
-                    KeyCode::Char('f') => {
+                    KeyCode::Char('r') => {
                         // Refresh all
                         app.is_loading = true;
                         app.error_msg = None;

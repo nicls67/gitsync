@@ -147,7 +147,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     f.render_widget(status_p, chunks[2]);
 
     // 4. Footer Help
-    let help_text = "q: Quit | j/Down: Next | k/Up: Prev | f: Refresh All | s: Sync Selected";
+    let help_text = "q: Quit | j/Down: Next | k/Up: Prev | r: Refresh All | s: Sync Selected";
     let help_p = Paragraph::new(help_text)
         .block(Block::default().borders(Borders::ALL).title("Help"))
         .style(Style::default().fg(Color::DarkGray));

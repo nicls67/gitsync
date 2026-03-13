@@ -58,7 +58,7 @@ When the UI is active, use the following keys to navigate:
 
 - `j` or `Down Arrow`: Focus the next repository in the list.
 - `k` or `Up Arrow`: Focus the previous repository in the list.
-- `f`: Force refresh the status of all tracked repositories (fetches from all remotes).
+- `r`: Force refresh the status of all tracked repositories (fetches from all remotes).
 - `s`: Trigger a full **Sync** on the currently selected repository.
 - `q` or `Esc`: Quit the application.
 
