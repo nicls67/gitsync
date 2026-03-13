@@ -74,54 +74,58 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 
     f.render_stateful_widget(repos_list, main_chunks[0], &mut app.list_state);
 
-    let details_str = if let Some(repo) = app.get_selected_repo() {
-        match &repo.status {
-            Some(SyncStatus::Error(e)) => format!(
-                "Remotes unavailable (repository error).\n\nPath:\n{}\n\nError Details:\n{}",
+    let right_chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)].as_ref())
+        .split(main_chunks[1]);
+
+    let (sync_status_str, remotes_str) = if let Some(repo) = app.get_selected_repo() {
+        let status_str = match &repo.status {
+            Some(crate::git::SyncStatus::Error(e)) => format!(
+                "Repository error.\n\nPath:\n{}\n\nError Details:\n{}",
                 repo.path, e
             ),
-            Some(SyncStatus::NotSynced { details }) => {
+            Some(crate::git::SyncStatus::NotSynced { details }) => {
                 let mut s = format!("Sync Issues ({}):\n\n", details.len());
                 for d in details {
                     s.push_str(&format!("- {}\n", d));
                 }
-
-                s.push('\n');
-
-                if let Some(urls) = &repo.remote_urls {
-                    s.push_str(&format!("Remotes ({}):\n\n", urls.len()));
-                    for (name, url) in urls {
-                        s.push_str(&format!("{}: {}\n", name, url));
-                    }
-                }
                 s
             }
-            _ => {
-                if let Some(urls) = &repo.remote_urls {
-                    let mut s = format!("Remotes ({}):\n\n", urls.len());
-                    for (name, url) in urls {
-                        s.push_str(&format!("{}: {}\n", name, url));
-                    }
-                    s
-                } else {
-                    "Loading remotes...".to_string()
-                }
+            Some(crate::git::SyncStatus::Synced) => "Repository is fully synced.".to_string(),
+            None => "Checking status...".to_string(),
+        };
+
+        let remotes_str = if let Some(urls) = &repo.remote_urls {
+            let mut s = format!("Remotes ({}):\n\n", urls.len());
+            for (name, url) in urls {
+                s.push_str(&format!("{}: {}\n", name, url));
             }
-        }
+            s
+        } else {
+            "Loading remotes...".to_string()
+        };
+
+        (status_str, remotes_str)
     } else {
-        "No repository selected.".to_string()
+        (
+            "No repository selected.".to_string(),
+            "No repository selected.".to_string(),
+        )
     };
 
-    let details_p = Paragraph::new(details_str)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title("Repository Details"),
-        )
+    let sync_status_p = Paragraph::new(sync_status_str)
+        .block(Block::default().borders(Borders::ALL).title("Sync Status"))
         .style(Style::default().fg(Color::White))
         .wrap(Wrap { trim: true });
 
-    f.render_widget(details_p, main_chunks[1]);
+    let remotes_p = Paragraph::new(remotes_str)
+        .block(Block::default().borders(Borders::ALL).title("Remotes"))
+        .style(Style::default().fg(Color::White))
+        .wrap(Wrap { trim: true });
+
+    f.render_widget(sync_status_p, right_chunks[0]);
+    f.render_widget(remotes_p, right_chunks[1]);
 
     // 3. Status/Error messages
     let status_str = if app.is_loading {

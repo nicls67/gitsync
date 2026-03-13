@@ -228,11 +228,17 @@ pub async fn check_sync_status(repo_path: &str) -> SyncStatus {
                 any_compared = true;
                 if let Ok((behind, ahead)) = check_ahead_behind(repo_path, h1, h2).await {
                     if behind > 0 && ahead == 0 {
-                        details.push(format!("{r1} ahead of {r2} on {refname}"));
+                        details.push(format!(
+                            "{r1} ahead of {r2} by {behind} commit(s) on {refname}"
+                        ));
                     } else if ahead > 0 && behind == 0 {
-                        details.push(format!("{r2} ahead of {r1} on {refname}"));
+                        details.push(format!(
+                            "{r2} ahead of {r1} by {ahead} commit(s) on {refname}"
+                        ));
                     } else {
-                        details.push(format!("diverged {refname} for {r1} and {r2}"));
+                        details.push(format!(
+                            "diverged {refname} for {r1} and {r2} (ahead {behind}, behind {ahead})"
+                        ));
                     }
                 } else {
                     details.push(format!("{refname} differs between {r1} and {r2}"));
