@@ -97,13 +97,17 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         };
 
         let remotes_str = if let Some(urls) = &repo.remote_urls {
-            let mut s = format!("Remotes ({}):\n\n", urls.len());
+            let mut s = format!("Local Repository Path:\n{}\n\n", repo.path);
+            s.push_str(&format!("Remotes ({}):\n\n", urls.len()));
             for (name, url) in urls {
                 s.push_str(&format!("{}: {}\n", name, url));
             }
             s
         } else {
-            "Loading remotes...".to_string()
+            format!(
+                "Local Repository Path:\n{}\n\nLoading remotes...",
+                repo.path
+            )
         };
 
         (status_str, remotes_str)
